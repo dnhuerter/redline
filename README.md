@@ -67,7 +67,7 @@ python3 -m venv .venv
 .venv/bin/python server.py --open
 ```
 
-This opens redline in your browser at `http://127.0.0.1:8791`. Only your own Mac can reach it.
+This opens redline in your browser, normally at `http://127.0.0.1:8791`, or on a free port if another program has that one. Only your own Mac can reach it.
 
 To build the Mac app, you also need the Xcode Command Line Tools:
 

@@ -44,6 +44,11 @@ final class Host: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         server.environment = environment
         server.standardInput = lifeline
         server.standardOutput = output
+        let logs = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs")
+        try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let log = logs.appendingPathComponent("redline.log")  // of the last start
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        if let file = try? FileHandle(forWritingTo: log) { server.standardError = file }
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let text = String(decoding: handle.availableData, as: UTF8.self)
             handle.readabilityHandler = nil
@@ -51,7 +56,7 @@ final class Host: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 if let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)), url.scheme == "http" {
                     self?.view.load(URLRequest(url: url))
                 } else {
-                    self?.fail("redline could not start. If it is already open in another window or a browser, close it there first.")
+                    self?.fail("redline could not start. The reason is in \(log.path).")
                 }
             }
         }

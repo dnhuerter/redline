@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -16,9 +17,11 @@ import sys
 import threading
 import traceback
 from datetime import date, datetime
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.request import urlopen
 
 import numpy as np
 
@@ -169,6 +172,8 @@ class Handler(BaseHTTPRequestHandler):
     # reading
 
     def get(self, path: str, query: dict):
+        if path == "/api/running":
+            return self.json({"redline": str(self.store.folder)})
         if path == "/api/episodes":
             return self.json(self.store.episodes())
         if m := re.fullmatch(r"/api/episodes/(\d+)", path):
@@ -364,12 +369,23 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(port: int = PORT, data: Path = DATA) -> ThreadingHTTPServer:
-    store = Store(data)
+    bound = type("Bound", (Handler,), {})
+    server = ThreadingHTTPServer(("127.0.0.1", port), bound)  # first of all: when the port is taken, nothing below may run
+    server.daemon_threads = True
+    bound.store = Store(data)
     for part in data.glob("upload-*.part"):
         part.unlink()
-    server = ThreadingHTTPServer(("127.0.0.1", port), type("Bound", (Handler,), {"store": store, "worker": Worker(store)}))
-    server.daemon_threads = True
+    bound.worker = Worker(bound.store)
     return server
+
+
+def running(port: int, data: Path) -> bool:
+    """Whether what answers on this port is redline with the same data."""
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/api/running", timeout=2) as answer:
+            return json.loads(answer.read(10_000))["redline"] == str(data)
+    except (OSError, ValueError, KeyError, TypeError, HTTPException):
+        return False
 
 
 def main():
@@ -378,18 +394,29 @@ def main():
     args.add_argument("--open", action="store_true", help="show it in the browser")
     args.add_argument("--with-app", action="store_true", help="quit when the Mac app that started this is gone")
     args = args.parse_args()
+    server, port = None, args.port
     try:
-        server = make_server(args.port)
-    except OSError:
-        sys.exit(f"Port {args.port} is taken. Is redline already running?")
+        server = make_server(port)
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE:
+            raise
+        if running(port, DATA):
+            print(f"redline is already running on port {port}, this one joins it.", file=sys.stderr)
+        else:
+            print(f"Port {port} is taken by another program, taking a free one.", file=sys.stderr)
+            server = make_server(0)
+            port = server.server_port
     if args.with_app:  # its end closes the pipe
         threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
-    address = f"http://127.0.0.1:{server.server_port}/"
+    address = f"http://127.0.0.1:{port or server.server_port}/"
     print(address, flush=True)
     if args.open:
         subprocess.run(["/usr/bin/open", address])
     try:
-        server.serve_forever()
+        if server:
+            server.serve_forever()
+        elif args.with_app:
+            threading.Event().wait()
     except KeyboardInterrupt:
         pass
 

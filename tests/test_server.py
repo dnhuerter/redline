@@ -115,3 +115,39 @@ def test_material_keeps_its_number_over_several_versions():
                                              ("mix.wav", "", "mix")])
 def test_names(name, code, title):
     assert describe(name) == {"code": code, "title": title}
+
+
+def start(data, port):
+    import os, subprocess, sys
+    p = subprocess.Popen([sys.executable, server.__file__, "--with-app", "--port", str(port)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True, env={**os.environ, "REDLINE_DATA": str(data), "REDLINE_QUIET": "1"})
+    return p, p.stdout.readline().strip()
+
+
+def test_starts_when_another_program_has_the_port(tmp_path):
+    import socket
+    from urllib.request import urlopen
+    with socket.create_server(("127.0.0.1", 0)) as other:  # says nothing, like many programs
+        port = other.getsockname()[1]
+        p, address = start(tmp_path / "data", port)
+        try:
+            assert address.startswith("http://") and str(port) not in address
+            assert urlopen(address + "api/episodes").read() == b"[]"
+        finally:
+            p.stdin.close()
+            assert p.wait(5) == 0
+
+
+def test_a_second_start_joins_the_first(tmp_path):
+    first, address = start(tmp_path / "data", 0)
+    port = int(address.split(":")[2].strip("/"))
+    (tmp_path / "data" / "upload-1.part").touch()
+    second, same = start(tmp_path / "data", port)
+    other, elsewhere = start(tmp_path / "other", port)
+    try:
+        assert same == address != elsewhere
+        assert (tmp_path / "data" / "upload-1.part").exists()  # the first one may be in the middle of it
+    finally:
+        for p in (first, second, other):
+            p.stdin.close()
+            assert p.wait(5) == 0
