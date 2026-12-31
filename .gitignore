@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+data/
+reference/
+.DS_Store
+screenshots/
+.env
+.env.*
+!.env.example
+wip cherry picker/
+macos/redline.app/
+google-auth.json
+admin-key

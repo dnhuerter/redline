@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>redline</title><link rel="icon" href="icon-rl.svg"><link rel="stylesheet" href="style.css">
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch{}</script></head><body>
+<div id="app" hidden>
+<header><b>redline</b><div id="crumb"><span id="project"></span><span class="soft" id="where"></span><details id="switch" class="pop"><summary>Switch project <span aria-hidden="true">→</span></summary><div></div></details><button id="backhome" hidden>Back to the internal view</button></div><button id="shade" aria-label="Dark mode" title="Dark mode"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 2a8 8 0 0 1 0 16z"/></svg></button></header>
+<main>
+<section><div class="head"><h3>Version history</h3><span id="vcount"></span></div><div class="scroll" id="versions"></div></section>
+<section id="stage">
+<h1 id="title"></h1>
+<div id="top"><div id="story"></div><div class="pops"><details id="share" class="pop"><summary>Client link</summary><div><b>There is no link yet</b><p class="soft">A link needs a place on the internet for the audio and the comments. That is not set up, so everything stays on this Mac.</p><p class="soft">Your client will see the audio with its timeline, the version history and their own comments with your replies. Notes from the team stay internal.</p><button type="button" class="go" id="asclient">See it as the client <span aria-hidden="true">→</span></button></div></details><details id="export" class="pop"><summary>Export to DAW <span aria-hidden="true">↗</span></summary><form></form></details></div></div>
+<div id="wave"><div class="tab"><b id="tabname"></b><span id="file"></span><button id="whole">Whole episode</button><button id="out" aria-label="Zoom out" title="Zoom out (−)">−</button><button id="in" aria-label="Zoom in" title="Zoom in (+)">+</button></div><div id="main" tabindex="0" role="group" aria-label="Waveform. Click plays from there, drag or shift and arrows mark a passage, space plays and stops, plus and minus zoom."><div class="strip"></div><i class="sel mark" hidden></i><i class="sel own" hidden></i><i class="line"></i><div id="bar" title="Drag to scrub"></div></div></div>
+<div id="compare"><div class="head"><h3>What changed</h3><label><span class="soft" id="diff"></span> <select id="against" aria-label="Compare with"></select></label></div><div style="height:6px"></div><div class="track cur" id="now"><small></small><div class="strip"></div><i class="line"></i></div><div class="track" id="before"><small></small><div class="strip"></div><i class="line"></i></div></div>
+<div id="card"><div id="cal"></div><div id="day" aria-live="polite"></div></div>
+</section>
+<section id="right"><div class="head"><h3>Feedback</h3><span id="ncount"></span></div><div class="scroll" id="notes"></div>
+<form id="add"><div class="head"><label for="text" id="addlabel"></label><input id="who" list="people" aria-label="Who says it" title="Who says it" autocomplete="off" maxlength="60"><datalist id="people"></datalist><button type="button" id="unmark" hidden>Clear</button><button id="addit">Add</button></div><textarea id="text"></textarea></form></section>
+</main></div>
+<div id="empty" hidden><div><b>redline</b><section><h2>No versions<br>yet.</h2><p>Drop in your first cut. I’ll keep track of the notes.</p></section><section><button id="first">Add version 1<span aria-hidden="true">→</span></button><button class="back" id="nevermind" hidden>Back to your episodes</button></section></div><figure><img src="icon-rl.svg" alt="rl, the redline letters"></figure></div>
+<dialog id="details"><form method="dialog"><h2>About this episode</h2><label>Title<input name="title" required maxlength="200"></label><div class="two"><label>Project<input name="project" required maxlength="200" list="projects"></label><label>Episode<input name="code" maxlength="40" placeholder="S2E6"></label></div><datalist id="projects"></datalist><div class="two"><label>Final notes due<input name="due" type="date"></label><label>Release<input name="release" type="date"></label></div><div class="row"><button type="button" id="cancel">Cancel</button><button class="go">Save</button></div></form></dialog>
+<input type="file" id="pick" accept="audio/*,.wav,.aif,.aiff,.mp3,.m4a,.flac,.caf" hidden>
+<div id="drop" hidden></div><div id="say" role="status" hidden></div>
+<script src="zoom.js"></script><script src="sound.js"></script><script src="app.js"></script></body></html>
