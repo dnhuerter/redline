@@ -35,13 +35,36 @@ const total=l=>l.reduce((t,[a,b])=>t+b-a,0),common=(x,y)=>x.segs.some(([a,b])=>y
 // Only what comparing the audio can tell, never a reason for a cut.
 const changes=(v,old)=>!common(v,old)?'No shared audio found':[[subtract(old,v),'cut'],[subtract(v,old),'new']].filter(x=>x[0].length).map(([l,w])=>mins(total(l))+' '+w).join(', ')||'Same length, no cuts';
 
+// The two tracks below each other have an axis of their own, on which every second of both versions has its place: whatever
+// can be heard can be seen. It is a row of pieces. Shared ones run in both. In the others each version shows what it has,
+// next to each other if a passage was replaced, and the shorter one has a gap. t is a second of the shown version, a one of
+// the older version, u one on the axis.
+const axes=new WeakMap();
+function axis(v,old){let known=axes.get(v);if(!known)axes.set(v,known=new Map());if(known.has(old))return known.get(old);
+ const runs=[],pieces=[];let t=0,a=0,u=0;for(const [c,d] of v.segs){let x=0;for(const [e,f] of old.segs){const lo=Math.max(c,e),hi=Math.min(d,f);if(hi-lo>.001)runs.push([t+lo-c,x+lo-e,hi-lo]);x+=f-e}t+=d-c}
+ const add=(t1,a1,same)=>{const size=Math.max(t1-t,a1-a);if(size>.0005){pieces.push({u0:u,u1:u+size,t0:t,t1,a0:a,a1,same});u+=size}t=t1;a=a1};t=0;
+ if(common(v,old))for(const [t0,a0,size] of runs.sort((x,y)=>x[0]-y[0]))if(a0>=a-.001){add(t0,a0);add(t0+size,a0+size,true)}
+ add(v.length,old.length);const out={pieces,length:u};known.set(old,out);return out}
+const along=(x,p,from,to)=>p[to]-p[from]>.0005&&x>=p[from]&&x<p[to];
+const axisOf=(x,from,to)=>{const {pieces,length}=axis(cur,base),p=pieces.find(p=>along(x,p,from,to));return p?p.u0+x-p[from]:length};
+const ofShown=t=>axisOf(t,'t0','t1'),ofOlder=a=>axisOf(a,'a0','a1');
+const pieceAt=u=>{const {pieces}=axis(cur,base);return pieces.find(p=>u<p.u1)||pieces.at(-1)};
+// null where that version has a gap
+const shownAt=u=>{const p=pieceAt(u),t=p.t0+u-p.u0;return t<p.t1?t:null},olderAt=u=>{const p=pieceAt(u),a=p.a0+u-p.u0;return a<p.a1?a:null};
+const nearest=u=>{const p=pieceAt(u);return Math.min(p.t0+u-p.u0,p.t1)};
+// The part of the axis that belongs to what the waveform above shows, with all that was cut there.
+function tracksWindow(){const {pieces,length}=axis(cur,base);if(!zoom)return[0,length];const [a,b]=zoom,p=pieces.find(p=>p.t1>=a),q=pieces.findLast(p=>p.t0<=b);
+ return[p.u0+Math.max(0,a-p.t0),q.t1<=b?q.u1:q.u0+b-q.t0]}
+const now=()=>spot?.time===time&&spot.u!==undefined?spot.u:ofShown(time);
+
 // ---- loudness
 const levels=new Map(),laid=new Map(),NONE=new Float32Array(100);
 function loudness(v){const known=levels.get(v.id);if(known)return known;levels.set(v.id,NONE);
  fetch(`/api/versions/${v.id}/levels.bin`).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>{levels.set(v.id,Float32Array.from(new Uint16Array(b),x=>x/32768));laid.clear();if(cur)drawWave()}).catch(()=>{levels.delete(v.id);say('The waveform could not be loaded.')});return NONE}
-// The loudness of another version, laid out along the shown one.
-function along(v,other){const key=v.id+'/'+other.id;if(laid.has(key))return laid.get(key);const l=loudness(other);if(l===NONE)return l;const out=new Float32Array(Math.ceil(v.length*RATE));let t=0;
- for(const [a,b] of v.segs){let u=0;for(const [c,d] of other.segs){const lo=Math.max(a,c),hi=Math.min(b,d);if(hi>lo){const from=Math.round((u+lo-c)*RATE);out.set(l.subarray(from,from+Math.round((hi-lo)*RATE)).subarray(0,Math.max(0,out.length-Math.round((t+lo-a)*RATE))),Math.round((t+lo-a)*RATE))}u+=d-c}t+=b-a}
+// The loudness of both versions, laid out along their axis.
+function bothLoud(){const key=cur.id+'/'+base.id;if(laid.has(key))return laid.get(key);const one=loudness(cur),two=loudness(base);if(one===NONE||two===NONE)return[NONE,NONE];
+ const {pieces,length}=axis(cur,base),out=[one,two].map(()=>new Float32Array(Math.ceil(length*RATE)+2));
+ for(const p of pieces)[[one,p.t0,p.t1],[two,p.a0,p.a1]].forEach(([l,x,y],i)=>{if(y>x)out[i].set(l.subarray(Math.round(x*RATE),Math.round(y*RATE)).subarray(0,out[i].length-Math.round(p.u0*RATE)),Math.round(p.u0*RATE))});
  laid.set(key,out);return out}
 
 // ---- what is shown
@@ -83,14 +106,14 @@ function drawWave(){cancelAnimationFrame(redraw);redraw=0;const [a,b]=win(),L=cu
  const marks=here().map(n=>[n,...span(n)]);
  $('main').querySelector('.back').innerHTML=ruler(from,to)+envelope(loudness(cur),points,...rel,!!zoom)+marks.map(([n,t,e])=>e>t&&near(t,e)?`<i class="bar ${isDone(n)?'done':''}" style="left:${share(t)}%;width:${share(e)-share(t)}%"></i>`:'').join('');
  drawPins(marks.filter(([,t])=>near(t)));
- const box=(list,cls)=>list.map(([s,e])=>{const t=place(cur,s);return near(t,t+e-s)?`<i class="${cls}" style="left:${share(t)}%;width:${share(t+e-s)-share(t)}%"></i>`:''}).join('');
- $('now').querySelector('small').textContent=`Version ${cur.n}`;$('before').hidden=$('against').hidden=!base;$('compare').hidden=!base&&!client;
- const related=base&&common(cur,base),added=related?subtract(cur,base):[];
- $('now').querySelector('.strip').innerHTML=box(added,'new')+envelope(loudness(cur),points,...rel,!!zoom);
- $('diff').textContent=base?changes(cur,base)+(related?' since':' in'):'';
- if(base){$('before').querySelector('small').textContent=`Version ${base.n}`;$('before').title=`Click to hear version ${base.n}`;let edge=-1e9;const wide=$('before').clientWidth;
-  $('before').querySelector('.strip').innerHTML=envelope(along(cur,base),points,...rel,!!zoom)+box(added,'void')+(related?subtract(base,cur):[]).map(([s,e])=>[place(cur,s),e-s,s]).sort((x,y)=>x[0]-y[0]).map(([t,n,s])=>{if(!near(t))return'';const x=share(t),px=x/100*wide,room=px-edge>74;if(room)edge=px;return`<button class="cut ${t>L-size*.12?'flip':''}" data-at="${position(base,s)}" data-t="${t}" style="left:min(${x}%,calc(100% - 2px))" aria-label="Hear the ${mins(n)} cut from version ${base.n}">${room?`<span>−${mins(n)}</span>`:''}</button>`}).join('')}
+ $('compare').hidden=!base;tracked='';
+ if(base){$('now').querySelector('small').textContent=`Version ${cur.n}`;$('before').querySelector('small').textContent=`Version ${base.n}`;$('now').title=`Click to hear version ${cur.n}`;$('before').title=`Click to hear version ${base.n}`;$('diff').textContent=changes(cur,base)+(common(cur,base)?' since':' in')}
  drawLine()}
+let tracked='';// what the two tracks show
+function drawTracks(){const [a,b]=tracksWindow(),key=[a,b].join();if(key==tracked)return;tracked=key;const {pieces,length}=axis(cur,base),wide=$('now').clientWidth,loud=bothLoud(),x=u=>(u-a)/(b-a)*100;
+ const box=(from,to,cls,tag='i',more='',text='')=>to-from>BLINK&&to>=a&&from<=b?`<${tag} class="${cls}" ${more} style="left:min(${x(from)}%,calc(100% - 3px));width:${x(to)-x(from)}%">${text&&(Math.min(to,b)-Math.max(from,a))/(b-a)*wide>58?`<span>${text}</span>`:''}</${tag}>`:'';
+ [['now','t0','t1','−'],['before','a0','a1','+']].forEach(([id,from,to,sign],i)=>{$(id).querySelector('.strip').innerHTML=envelope(loud[i],260,a/length,b/length)+pieces.filter(p=>!p.same).map(p=>{const end=p.u0+p[to]-p[from],gap=p.u1-end;
+  return(i?box(p.u0,end,'old','button',`data-u="${p.u0}" aria-label="Hear ${mins(end-p.u0)} that only version ${base.n} has"`):box(p.u0,end,'new'))+box(end,p.u1,'gap','i','',sign+(gap<1?gap.toFixed(1)+' sec':mins(gap)))}).join('')})}
 // Times stand as close as they can be read, small strokes between them.
 function ruler(from,to){const [a,b]=win(),wide=$('main').clientWidth/(b-a),L=cur.length,[step,small]=[[.5,.1],[1,.2],[2,.5],[5,1],[10,2],[15,5],[30,10],[60,15],[120,30],[300,60],[600,120]].find(x=>x[0]*wide>84)||[1200,300];let h='';
  for(let k=Math.max(0,Math.ceil(from/small-1e-6));k*small<=Math.min(L,to);k++){const t=k*small,big=Math.abs(t/step-Math.round(t/step))<1e-6;h+=`<i class="${big?'big':''}" style="left:${(share(t)+100)/3}%">${big&&(L-t)*wide>52?clock(t+1e-6,step<1):''}</i>`}return`<div class="ruler">${h}</div>`}
@@ -98,8 +121,9 @@ function put(node,range){const x=range?Math.max(0,share(range[0])):0,y=range?Mat
 function drawMark(){const n=noteOf(chosen),marked=!sel&&n&&n.end!==null&&here().includes(n)?span(n):null;put($('main').querySelector('.own'),sel);put($('main').querySelector('.mark'),marked&&marked[1]>marked[0]?marked:null);
  const text=sel?'Passage '+stretch(sel):'Note at '+clock(time);if($('addlabel').textContent!=text)$('addlabel').textContent=text;$('unmark').hidden=!sel}
 function drawLine(){const [a,b]=win(),x=share(time),shift=zoom?(drawn[0]-a)/(b-a)*100:0;
- for(const s of document.querySelectorAll('.strip'))s.style.transform=shift?`translateX(${shift}%)`:'';
- for(const l of document.querySelectorAll('.line')){l.hidden=x<0||x>100;l.style.left=`min(${x}%,calc(100% - 1px))`;l.dataset.t=clock(time,b-a<20);l.classList.toggle('left',x/100*l.parentNode.clientWidth>l.parentNode.clientWidth-90)}drawMark()}
+ $('main').querySelector('.strip').style.transform=shift?`translateX(${shift}%)`:'';const put=(box,x)=>{const l=box.querySelector('.line');l.hidden=x<0||x>100;l.style.left=`min(${x}%,calc(100% - 1px))`;return l};
+ const l=put($('main'),x);l.dataset.t=clock(time,b-a<20);l.classList.toggle('left',x/100*l.parentNode.clientWidth>l.parentNode.clientWidth-90);
+ if(base&&!client){drawTracks();const [c,d]=tracksWindow(),u=(now()-c)/(d-c)*100;put($('now'),u);put($('before'),u)}drawMark()}
 function show(range){const was=zoom;zoom=range;
  if(redraw)return;if(was&&zoom&&drawn&&Math.abs((zoom[1]-zoom[0])/(drawn[1]-drawn[0])-1)<1e-6&&Math.abs(zoom[0]-drawn[0])<(zoom[1]-zoom[0])*.95)return drawLine();
  redraw=requestAnimationFrame(drawWave)}
@@ -107,11 +131,10 @@ function show(range){const was=zoom;zoom=range;
 function zoomAt(f){if(!cur)return;follow=true;lag=undefined;pull=zoom?f:Math.max(1,pull*f);const to=zoomed(zoom,time,pull,cur.length);if(to)pull=1;if(to||zoom)show(to)}
 
 // ---- playing and moving the line
-// The line always runs on the shown version. While an older one is heard, its seconds are translated: what was cut since
-// then is heard too, and the line waits at the edit meanwhile.
-const toHeard=t=>!heard?t:spot?.time===t?spot.at:common(cur,heard)?place(heard,source(cur,t)):Math.min(t,heard.length-.05);
-const fromHeard=t=>between(0,!heard?t:common(cur,heard)?place(cur,source(heard,t)):t,cur.length-.05);
-function follows(){time=fromHeard(player.currentTime);spot={time,at:player.currentTime}}
+// The line always runs on the shown version. While the older one is heard, its seconds are translated. What was cut is heard
+// too: the line in the two tracks runs through it, and the one in the waveform waits at the edit meanwhile.
+const toHeard=t=>!heard?t:spot?.time===t&&spot.at!==undefined?spot.at:olderAt(ofShown(t))??pieceAt(ofShown(t)).a1;
+function follows(){const at=player.currentTime,u=heard?ofOlder(at):undefined;time=between(0,heard?nearest(u):at,cur.length-.05);spot=heard?{time,at,u}:null}
 function reveal(t,turn=true){time=between(0,t,cur.length-.05);if(playing)player.currentTime=toHeard(time);if(turn){follow=true;lag=undefined;const z=paged(zoom,time,cur.length);if(z!==zoom)return show(z)}drawLine()}
 function load(){const url=new URL(`/api/versions/${(heard||cur).id}/listen.m4a`,location).href;if(player.src!=url)player.src=url}
 function play(on){if(!on){player.pause();return stopped()}if(!cur)return;load();let at=toHeard(time);if(at>=(heard||cur).length-.1){time=0;at=toHeard(0)}player.currentTime=at;follow=true;lag=undefined;
@@ -125,10 +148,11 @@ player.onerror=()=>{if(player.src&&player.error)say('This version could not be p
 function step(){if(!playing)return;frame=requestAnimationFrame(step);if(player.seeking||scrubbing)return;follows();
  if(zoom&&follow){const next=centred(zoom,time,cur.length,lag);lag=next.lag;show(next.zoom)}else drawLine()}
 
-// Plays the older version, or the shown one for null. `at` is a second of the older one, for something that was cut.
-function listen(version,at){play(false);if(version!=heard)spot=null;heard=version;
- if(at===undefined&&heard&&common(cur,heard)&&position(heard,source(cur,time))===null){heard=null;return say(`This part is new, version ${version.n} does not have it.`)}
- if(at!==undefined)spot={time,at};play(true)}
+// Moves the line to a place on the axis of the two tracks, and plays one of the two versions from there.
+function track(u){time=between(0,nearest(u),cur.length-.05);spot={time,u};follow=true;lag=undefined;drawLine()}
+function listen(older,u=now()){play(false);const at=older?olderAt(u):shownAt(u);track(u);heard=null;
+ if(at===null)return say(older?`Version ${base.n} has nothing here, this part is new.`:`Version ${cur.n} has nothing here, this part was cut.`);
+ $('say').hidden=true;if(older){heard=base;spot.at=at}play(true)}
 
 // ---- versions
 function drawAgainst(){$('against').innerHTML=versions.filter(v=>v.n<cur.n).reverse().map(v=>`<option value="${v.n}" ${v==base?'selected':''}>version ${v.n}</option>`).join('')}
@@ -225,18 +249,17 @@ $('main').onpointerdown=e=>{if(e.button||!cur||e.target.closest('#bar'))return;c
   if(dragged){if(sel[1]-sel[0]<.05)sel=null;$('text').placeholder='Write a note on this passage';drawLine();if(!client)$('text').focus({preventScroll:true});return}
   if(v.type=='pointercancel')return;if(sel){sel=null;return reveal(at)}if(playing&&!heard)return play(false);play(false);heard=spot=null;reveal(at);play(true)}};
 $('main').addEventListener('click',e=>{const pin=e.target.closest('.pin');if(pin){play(false);choose(+pin.dataset.n)}});
-// On the time scale and on the two tracks below, dragging moves the line and is heard: scrubbing. A click on a track plays
-// its version from there, on the older one also what was cut.
-for(const id of ['bar','now','before'])$(id).onpointerdown=e=>{if(e.button||!cur)return;const el=$(id),box=id=='bar'?$('main'):el,was=playing,older=id=='before'?base:null;
- const cut=older&&[...el.querySelectorAll('.cut')].find(c=>[c,c.firstElementChild].some(x=>{const r=x?.getBoundingClientRect();return r&&e.clientX>r.left-5&&e.clientX<r.right+5&&(x==c||e.clientY>r.top-3)}));let dragged=id=='bar';
- play(false);scrubbing=true;sel=null;el.setPointerCapture(e.pointerId);
- const to=v=>{if(!dragged&&Math.abs(v.clientX-e.clientX)<4)return;dragged=true;const t=timeAt(v,box),there=older&&common(cur,older)?position(older,source(cur,t)):t;reveal(t,false);if(there===null)Scrub.stop();else Scrub.at((older||cur).id,there)};
- if(dragged)to(e);el.onpointermove=to;
+// On the time scale and on the two tracks below, dragging moves the line and is heard: scrubbing.
+$('bar').onpointerdown=e=>{if(e.button||!cur)return;const el=$('bar'),was=playing;play(false);heard=spot=null;scrubbing=true;sel=null;el.setPointerCapture(e.pointerId);
+ const to=v=>{const t=timeAt(v,$('main'));reveal(t,false);Scrub.at(cur.id,t)};to(e);el.onpointermove=to;
+ el.onpointerup=el.onpointercancel=()=>{el.onpointermove=el.onpointerup=el.onpointercancel=null;scrubbing=false;Scrub.stop();$('main').focus({preventScroll:true});if(was)play(true)}};
+// A click on a track plays its version from there.
+for(const id of ['now','before'])$(id).onpointerdown=e=>{if(e.button||!cur||!base)return;const el=$(id),older=id=='before',was=playing;let dragged=false;play(false);scrubbing=true;sel=null;el.setPointerCapture(e.pointerId);
+ const at=v=>{const r=el.getBoundingClientRect(),[a,b]=tracksWindow();return a+between(0,(v.clientX-r.left)/r.width,.9999)*(b-a)};
+ el.onpointermove=v=>{if(!dragged&&Math.abs(v.clientX-e.clientX)<4)return;dragged=true;const u=at(v),there=older?olderAt(u):shownAt(u);track(u);if(there===null)Scrub.stop();else Scrub.at((older?base:cur).id,there)};
  el.onpointerup=el.onpointercancel=v=>{el.onpointermove=el.onpointerup=el.onpointercancel=null;scrubbing=false;Scrub.stop();$('main').focus({preventScroll:true});
-  if(id=='bar'){if(was)play(true);return}if(v.type=='pointercancel')return;if(dragged){if(was)listen(older);return}
-  if(cut)return hearCut(cut);reveal(timeAt(e,box),false);listen(older)}};
-function hearCut(c){play(false);reveal(+c.dataset.t,false);listen(base,+c.dataset.at)}
-$('before').addEventListener('click',e=>{const c=e.target.closest('.cut');if(c&&!e.detail)hearCut(c)});// with the keyboard
+  if(v.type!='pointercancel'&&(!dragged||was))listen(older,at(v))}};
+$('before').addEventListener('click',e=>{const b=e.target.closest('[data-u]');if(b&&!e.detail)listen(true,+b.dataset.u)});// with the keyboard
 $('unmark').onclick=()=>{sel=null;drawLine();$('text').focus({preventScroll:true})};
 new ResizeObserver(()=>{if(cur&&!$('app').hidden)drawWave()}).observe($('main'));
 $('against').onchange=e=>{if(heard){play(false);heard=spot=null}base=versions.find(v=>v.n==e.target.value);drawWave()};

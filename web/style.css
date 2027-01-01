@@ -59,8 +59,10 @@ h1{font-size:clamp(32px,3.7vw,62px);font-weight:700;line-height:1.02;letter-spac
 .track.cur{color:var(--wave)}.track small{position:absolute;left:8px;top:3px;font-size:12px;color:var(--ink);background:color-mix(in srgb,var(--paper) 82%,transparent);border-radius:4px;padding:0 4px;z-index:2}
 .track.heard{outline:2px solid var(--red)}.track .line{top:0}.track .line::after{content:none}
 .new{position:absolute;inset-block:0;min-width:3px;background:color-mix(in srgb,var(--blue) 24%,transparent);border-inline:1px solid var(--blue)}
-.void{position:absolute;inset-block:0;min-width:3px;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--blue) 45%,transparent) 0 1px,transparent 1px 6px),var(--paper)}
-.cut{position:absolute;inset-block:0;width:0;border-left:2px solid var(--blue);z-index:1}.cut span{position:absolute;bottom:2px;left:0;background:var(--blue);color:var(--paper);border-radius:0 3px 3px 0;padding:0 5px;font-size:11px;line-height:16px;white-space:nowrap;font-variant-numeric:tabular-nums}.cut.flip span{left:auto;right:0;border-radius:3px 0 0 3px}
+/* what only the older version has: hatched, with its waveform below. A gap is empty: that version has nothing there. */
+.old{position:absolute;inset-block:0;min-width:3px;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--blue) 60%,transparent) 0 1px,transparent 1px 6px);border-inline:1px solid var(--blue)}
+.gap{position:absolute;inset-block:0;background:var(--paper)}
+.track :is(.new,.old){border-radius:0}.gap{display:grid;place-items:center;overflow:hidden}.gap span{background:var(--blue);color:var(--paper);border-radius:3px;padding:0 5px;font-size:11px;line-height:16px;white-space:nowrap;font-variant-numeric:tabular-nums}
 #top{display:flex;justify-content:space-between;align-items:end;gap:20px}
 .pop{position:relative;flex:none}.pop summary,.pop .go{list-style:none;display:block;cursor:pointer;background:var(--ink);color:var(--paper);border-radius:6px;padding:5px 11px;font-size:13px;white-space:nowrap}.pop summary::-webkit-details-marker{display:none}.pop summary:hover,.pop .go:hover{background:var(--red)}
 .pop>:last-child{position:absolute;z-index:5;right:0;top:calc(100% + 6px);width:290px;padding:14px;border-radius:8px;background:light-dark(#fbf9f3,#262624);box-shadow:0 0 0 1px var(--ink),0 14px 30px #0003;display:grid;gap:9px;font-size:13px}
