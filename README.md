@@ -7,7 +7,7 @@ waveform, see what changed since the last version, and take the open notes into 
 [takemap](https://github.com/dnhuerter/takemap) and [Papercut](https://github.com/dnhuerter/papercut) and works like them, but
 needs neither.
 
-![The project view in dark: version history on the left, waveform with notes in the middle, blue calendar below, feedback on the right](docs/project-dark.png)
+![The project view in dark: version history on the left, waveform with notes and the field for new ones in the middle, feedback on the right, blue calendar at the bottom left](docs/project-dark.png)
 
 The pictures show the app with a made-up episode, "The last ferry". You can [build it yourself](#try-it-with-the-example).
 
@@ -17,6 +17,8 @@ The pictures show the app with a made-up episode, "The last ferry". You can [bui
 - Add a version as a WAV, AIFF, MP3, M4A, FLAC or CAF file. Your file is copied, never changed.
 - **What changed** compares two versions by their sound and shows what was cut and what is new. It only reports what can be
   measured, never a reason.
+- Click the track of the older version to hear it from there, or a blue mark to hear what was cut. Click the upper track to go back
+  to the shown version.
 - Open notes move along to the next version and land where the same sound is now.
 
 **Feedback**

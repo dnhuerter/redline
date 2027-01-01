@@ -12,7 +12,8 @@ const attempt=f=>async(...x)=>{try{return await f(...x)}catch(e){say(e instanceo
 
 let episodes=[],episode=null,all=[],versions=[],notes=[],TODAY='';// all: also those still being prepared
 let cur=null,base=null,time=0,zoom=null,chosen=-1,day='',sel=null,client=false,ui={id:-1,mode:'',text:''};
-let follow=true,lag,playing=false,frame=0,scrubbing=false,armed=false,uploading='';
+let heard=null,spot=null;// an older version that is heard in place of the shown one; where the player stood last
+let follow=true,lag,pull=1,playing=false,frame=0,scrubbing=false,armed=false,uploading='';
 
 // ---- where a moment of one version is in another one
 const has=(v,s)=>v.segs.some(([a,b])=>s>=a&&s<b);
@@ -70,18 +71,25 @@ function drawNotes(){const o=openNow().length,y=$('notes').scrollTop;$('ncount')
 
 // ---- waveform. When zoomed in, one window more on each side is drawn, so that moving only has to push the picture.
 let drawn=null,redraw=0;
+// The dots stay the same elements when everything is drawn again. WebKit ends a pinch when the element below the fingers is
+// replaced. For the same reason the pointer never meets the rest of a strip (see .strip in the styles).
+function drawPins(list){const box=$('main').querySelector('.pins'),old=new Map([...box.children].map(b=>[+b.dataset.n,b]));
+ for(const [n,t,e] of list){let b=old.get(n.id);old.delete(n.id);if(!b){b=document.createElement('button');b.dataset.n=n.id;box.append(b)}
+  b.className=`pin ${isDone(n)?'done':''} ${n.id==chosen?'on':''}`;b.style.left=share(t)+'%';b.title=name(n.who)+': '+n.text;b.setAttribute('aria-label',`${name(n.who)} at ${stretch([t,e])}: ${n.text}`)}
+ for(const b of old.values())b.remove()}
 function drawWave(){cancelAnimationFrame(redraw);redraw=0;const [a,b]=win(),L=cur.length,size=b-a;drawn=[a,b];
  $('tabname').textContent=`Version ${cur.n} · ${clock(L)}`;$('file').textContent=cur.name;$('file').title=cur.name;$('whole').hidden=!zoom;
  const from=zoom?a-size:a,to=zoom?b+size:b,rel=[from/L,to/L],points=zoom?780:260,near=(s,e=s)=>e>=from&&s<=to;
- $('main').querySelector('.strip').innerHTML=ruler(from,to)+envelope(loudness(cur),points,...rel,!!zoom)+here().map(n=>{const [t,e]=span(n);
-  return(e>t&&near(t,e)?`<i class="bar ${isDone(n)?'done':''}" style="left:${share(t)}%;width:${share(e)-share(t)}%"></i>`:'')+(near(t)?`<button class="pin ${isDone(n)?'done':''} ${n.id==chosen?'on':''}" data-n="${n.id}" style="left:${share(t)}%" title="${esc(name(n.who)+': '+n.text)}" aria-label="${esc(name(n.who)+' at '+stretch([t,e])+': '+n.text)}"></button>`:'')}).join('');
+ const marks=here().map(n=>[n,...span(n)]);
+ $('main').querySelector('.back').innerHTML=ruler(from,to)+envelope(loudness(cur),points,...rel,!!zoom)+marks.map(([n,t,e])=>e>t&&near(t,e)?`<i class="bar ${isDone(n)?'done':''}" style="left:${share(t)}%;width:${share(e)-share(t)}%"></i>`:'').join('');
+ drawPins(marks.filter(([,t])=>near(t)));
  const box=(list,cls)=>list.map(([s,e])=>{const t=place(cur,s);return near(t,t+e-s)?`<i class="${cls}" style="left:${share(t)}%;width:${share(t+e-s)-share(t)}%"></i>`:''}).join('');
  $('now').querySelector('small').textContent=`Version ${cur.n}`;$('before').hidden=$('against').hidden=!base;$('compare').hidden=!base&&!client;
  const related=base&&common(cur,base),added=related?subtract(cur,base):[];
  $('now').querySelector('.strip').innerHTML=box(added,'new')+envelope(loudness(cur),points,...rel,!!zoom);
  $('diff').textContent=base?changes(cur,base)+(related?' since':' in'):'';
- if(base){$('before').querySelector('small').textContent=`Version ${base.n}`;let edge=-1e9;const wide=$('before').clientWidth;
-  $('before').querySelector('.strip').innerHTML=envelope(along(cur,base),points,...rel,!!zoom)+box(added,'void')+(related?subtract(base,cur):[]).map(([s,e])=>[place(cur,s),e-s]).sort((x,y)=>x[0]-y[0]).map(([t,n])=>{if(!near(t))return'';const x=share(t),px=x/100*wide,room=px-edge>74;if(room)edge=px;return`<i class="cut ${t>L-size*.12?'flip':''}" style="left:min(${x}%,calc(100% - 2px))" title="${mins(n)} cut">${room?`<span>−${mins(n)}</span>`:''}</i>`}).join('')}
+ if(base){$('before').querySelector('small').textContent=`Version ${base.n}`;$('before').title=`Click to hear version ${base.n}`;let edge=-1e9;const wide=$('before').clientWidth;
+  $('before').querySelector('.strip').innerHTML=envelope(along(cur,base),points,...rel,!!zoom)+box(added,'void')+(related?subtract(base,cur):[]).map(([s,e])=>[place(cur,s),e-s,s]).sort((x,y)=>x[0]-y[0]).map(([t,n,s])=>{if(!near(t))return'';const x=share(t),px=x/100*wide,room=px-edge>74;if(room)edge=px;return`<button class="cut ${t>L-size*.12?'flip':''}" data-at="${position(base,s)}" data-t="${t}" style="left:min(${x}%,calc(100% - 2px))" aria-label="Hear the ${mins(n)} cut from version ${base.n}">${room?`<span>−${mins(n)}</span>`:''}</button>`}).join('')}
  drawLine()}
 // Times stand as close as they can be read, small strokes between them.
 function ruler(from,to){const [a,b]=win(),wide=$('main').clientWidth/(b-a),L=cur.length,[step,small]=[[.5,.1],[1,.2],[2,.5],[5,1],[10,2],[15,5],[30,10],[60,15],[120,30],[300,60],[600,120]].find(x=>x[0]*wide>84)||[1200,300];let h='';
@@ -95,24 +103,38 @@ function drawLine(){const [a,b]=win(),x=share(time),shift=zoom?(drawn[0]-a)/(b-a
 function show(range){const was=zoom;zoom=range;
  if(redraw)return;if(was&&zoom&&drawn&&Math.abs((zoom[1]-zoom[0])/(drawn[1]-drawn[0])-1)<1e-6&&Math.abs(zoom[0]-drawn[0])<(zoom[1]-zoom[0])*.95)return drawLine();
  redraw=requestAnimationFrame(drawWave)}
-function zoomAt(f){if(!cur)return;follow=true;lag=undefined;show(zoomed(zoom,time,f,cur.length))}
+// Steps too small to leave the whole view add up, or a slow pinch would never get going.
+function zoomAt(f){if(!cur)return;follow=true;lag=undefined;pull=zoom?f:Math.max(1,pull*f);const to=zoomed(zoom,time,pull,cur.length);if(to)pull=1;if(to||zoom)show(to)}
 
 // ---- playing and moving the line
-function reveal(t,turn=true){time=between(0,t,cur.length-.05);if(playing)player.currentTime=time;if(turn){follow=true;lag=undefined;const z=paged(zoom,time,cur.length);if(z!==zoom)return show(z)}drawLine()}
-function load(){const url=new URL(`/api/versions/${cur.id}/listen.m4a`,location).href;if(player.src!=url)player.src=url}
-function play(on){if(!on){player.pause();return}if(!cur)return;load();if(time>=cur.length-.1)time=0;player.currentTime=time;follow=true;lag=undefined;
+// The line always runs on the shown version. While an older one is heard, its seconds are translated: what was cut since
+// then is heard too, and the line waits at the edit meanwhile.
+const toHeard=t=>!heard?t:spot?.time===t?spot.at:common(cur,heard)?place(heard,source(cur,t)):Math.min(t,heard.length-.05);
+const fromHeard=t=>between(0,!heard?t:common(cur,heard)?place(cur,source(heard,t)):t,cur.length-.05);
+function follows(){time=fromHeard(player.currentTime);spot={time,at:player.currentTime}}
+function reveal(t,turn=true){time=between(0,t,cur.length-.05);if(playing)player.currentTime=toHeard(time);if(turn){follow=true;lag=undefined;const z=paged(zoom,time,cur.length);if(z!==zoom)return show(z)}drawLine()}
+function load(){const url=new URL(`/api/versions/${(heard||cur).id}/listen.m4a`,location).href;if(player.src!=url)player.src=url}
+function play(on){if(!on){player.pause();return stopped()}if(!cur)return;load();let at=toHeard(time);if(at>=(heard||cur).length-.1){time=0;at=toHeard(0)}player.currentTime=at;follow=true;lag=undefined;
  player.play().catch(e=>{if(e.name!='AbortError')say('This version could not be played.')})}
-player.onplay=()=>{playing=true;$('wave').classList.add('playing');cancelAnimationFrame(frame);frame=requestAnimationFrame(step)};
-player.onpause=player.onended=()=>{playing=false;$('wave').classList.remove('playing');cancelAnimationFrame(frame);if(cur){if(!player.seeking&&player.readyState)time=Math.min(player.currentTime,cur.length-.05);drawLine()}};
+const lit=()=>{$('wave').classList.toggle('playing',playing&&!heard);$('now').classList.toggle('heard',playing&&!heard);$('before').classList.toggle('heard',playing&&!!heard)};
+player.onplay=()=>{playing=true;lit();cancelAnimationFrame(frame);frame=requestAnimationFrame(step)};
+// At once, not with the event: that one is lost when another version is loaded right after.
+function stopped(){if(!playing)return;playing=false;lit();cancelAnimationFrame(frame);if(cur){if(!player.seeking&&player.readyState)follows();drawLine()}}
+player.onpause=player.onended=stopped;
 player.onerror=()=>{if(player.src&&player.error)say('This version could not be played.')};
-function step(){if(!playing)return;frame=requestAnimationFrame(step);if(player.seeking||scrubbing)return;time=Math.min(player.currentTime,cur.length-.05);
+function step(){if(!playing)return;frame=requestAnimationFrame(step);if(player.seeking||scrubbing)return;follows();
  if(zoom&&follow){const next=centred(zoom,time,cur.length,lag);lag=next.lag;show(next.zoom)}else drawLine()}
+
+// Plays the older version, or the shown one for null. `at` is a second of the older one, for something that was cut.
+function listen(version,at){play(false);if(version!=heard)spot=null;heard=version;
+ if(at===undefined&&heard&&common(cur,heard)&&position(heard,source(cur,time))===null){heard=null;return say(`This part is new, version ${version.n} does not have it.`)}
+ if(at!==undefined)spot={time,at};play(true)}
 
 // ---- versions
 function drawAgainst(){$('against').innerHTML=versions.filter(v=>v.n<cur.n).reverse().map(v=>`<option value="${v.n}" ${v==base?'selected':''}>version ${v.n}</option>`).join('')}
 const previous=v=>versions[versions.indexOf(v)-1]||null;
 const drawAll=()=>{drawExport();drawVersions();drawStory();drawNotes();drawAgainst();drawWave();drawCalendar();drawSwitch();for(const x of['text','who','addit'])$(x).disabled=client;$('text').placeholder=client?'Your client writes here':sel?'Write a note on this passage':'Write a note, or drag over a passage'};
-function showVersion(n,pickDay=true){if(n==cur.n)return;play(false);sel=null;armed=false;const s=source(cur,time),keep=zoom&&zoom[1]-zoom[0];cur=versions.find(v=>v.n==n);base=previous(cur);
+function showVersion(n,pickDay=true){if(n==cur.n)return;play(false);heard=spot=null;sel=null;armed=false;const s=source(cur,time),keep=zoom&&zoom[1]-zoom[0];cur=versions.find(v=>v.n==n);base=previous(cur);
  time=between(0,place(cur,s),cur.length-.1);// the same words stay under the line
  if(pickDay)day=cur.date;zoom=keep?windowAt(time-keep/2,keep,cur.length):null;load();drawAll();
  $('versions').querySelector('[aria-pressed=true]').scrollIntoView({block:'nearest'});$('notes').scrollTop=0}
@@ -123,7 +145,7 @@ function take(data){episode=data.episode;TODAY=data.today;all=data.versions;note
  versions.forEach((v,i)=>v.what=i?v.compared||all[v.n-2]?.state=='ready'?changes(v,versions[i-1]):'Not compared':'First version');
  for(const n of notes){const v=versions.find(v=>v.id==n.version);n.at=v?source(v,n.start):n.start;n.until=n.end===null?null:v?source(v,Math.max(n.start,n.end-.02)):n.end}
  const before=cur?.id;cur=versions.find(v=>v.id==before)||last()||null;base=cur&&(versions.find(v=>v.id==base?.id&&v.n<cur.n)||previous(cur));
- if(cur&&cur.id!=before){time=0;zoom=null;day=cur.date;sel=null;load()}
+ if(cur&&cur.id!=before){time=0;zoom=null;day=cur.date;sel=null;heard=spot=null;load()}
  if(!noteOf(chosen))chosen=-1;$('app').hidden=false;$('empty').hidden=true;$('stage').style.visibility=$('right').style.visibility=cur?'':'hidden';
  if(cur)drawAll();else{drawVersions();drawSwitch();$('project').textContent=episode.project;$('where').textContent='';document.title=episode.title+' · redline'}
  clearTimeout(watch);if(all.some(v=>v.state=='preparing'))watch=setTimeout(attempt(look),900)}
@@ -167,10 +189,10 @@ function month(y,m){const first=(new Date(Date.UTC(y,m,1)).getUTCDay()+6)%7,len=
  h+=v||l.length||e.length?`<button data-d="${d}" class="${now} ${e.length?'due':''}" aria-pressed="${d==day}" aria-label="${esc(label)}" title="${esc(label)}"${at}>${v?`<span class="sent">${v.n}</span>`:l.length?`<span class="got ${o?'open':''}"></span>`:'<i></i>'}</button>`:`<span class="${now} ${d>TODAY?'later':''}"${at}><i></i></span>`}
  return`<div class="month" data-m="${y}-${p2(m+1)}"><h2>${M[m]} <span>${y}</span></h2><div class="days">${h}</div></div>`}
 // From the first version to the release, at least three months.
-let calendarOf=0;
+let calendarOf='';
 function drawCalendar(){const x=$('cal').scrollLeft,key=s=>s.slice(0,4)*12+ +s.slice(5,7)-1,days=[TODAY,...versions.map(v=>v.date),...notes.map(n=>n.date),...due().map(x=>x[0])].map(key);let a=Math.min(...days),b=Math.max(...days);
  a=Math.max(a,key(TODAY)-24);b=Math.min(b,key(TODAY)+24);if(b-a<2&&key(TODAY)-a<1)b=Math.max(b,a+1);if(b-a<2)a=b-2;let h='';for(let k=a;k<=b;k++)h+=month(k/12|0,k%12);$('cal').innerHTML=h;
- if(calendarOf==episode.id)$('cal').scrollLeft=x;else{calendarOf=episode.id;const now=$('cal').querySelector(`[data-m="${TODAY.slice(0,7)}"]`);$('cal').scrollLeft=now?now.offsetLeft-$('cal').offsetLeft-now.offsetWidth-36:0}
+ if(calendarOf==episode.id+day)$('cal').scrollLeft=x;else{calendarOf=episode.id+day;const now=$('cal').querySelector(`[data-m="${day.slice(0,7)}"]`);$('cal').scrollLeft=now?now.offsetLeft:0}
  const vs=versions.filter(v=>v.date==day),l=notes.filter(n=>n.date==day&&versions.some(v=>v.id==n.version)),on=[...new Set(l.map(n=>n.v))];
  $('day').innerHTML=`<h2>${nice(day)}</h2>${vs.slice(-2).map(v=>`<p>Version ${v.n} sent</p><p>${v.what}</p>`).join('')}${l.length?`<p>${plural(l.length,'note')} on version ${on.join(', ')}</p>`+l.slice(0,3).map(n=>`<button data-n="${n.id}">${esc(n.who)}, ${clock(n.start).slice(n.start<3600?3:0)}</button>`).join(''):''}${due().filter(x=>x[0]==day).map(x=>`<p>${x[1]}</p>`).join('')}<div id="key"><span><i class="sent"></i>Version sent</span><span><i class="got"></i>Notes still open</span><span><i></i>Coming up</span></div>`}
 
@@ -201,17 +223,25 @@ $('main').onpointerdown=e=>{if(e.button||!cur||e.target.closest('#bar'))return;c
  m.setPointerCapture(e.pointerId);m.onpointermove=v=>{if(!dragged&&Math.abs(v.clientX-e.clientX)<4)return;if(!dragged){dragged=true;play(false);ui.mode&&(ui={id:-1})}const to=timeAt(v,m);sel=[Math.min(from,to),Math.max(from,to)];time=Math.min(sel[0],cur.length-.05);Scrub.at(cur.id,to<from?to:Math.max(from,to-.12));drawLine()};
  m.onpointerup=m.onpointercancel=v=>{m.onpointermove=m.onpointerup=m.onpointercancel=null;Scrub.stop();m.focus({preventScroll:true});
   if(dragged){if(sel[1]-sel[0]<.05)sel=null;$('text').placeholder='Write a note on this passage';drawLine();if(!client)$('text').focus({preventScroll:true});return}
-  if(v.type=='pointercancel')return;if(sel){sel=null;return reveal(at)}if(playing)return play(false);reveal(at);play(true)}};
+  if(v.type=='pointercancel')return;if(sel){sel=null;return reveal(at)}if(playing&&!heard)return play(false);play(false);heard=spot=null;reveal(at);play(true)}};
 $('main').addEventListener('click',e=>{const pin=e.target.closest('.pin');if(pin){play(false);choose(+pin.dataset.n)}});
-// On the time scale and on the two tracks below, dragging moves the line and is heard: scrubbing.
-for(const id of ['bar','now','before'])$(id).onpointerdown=e=>{if(e.button||!cur)return;const el=$(id),box=id=='bar'?$('main'):el,was=playing;play(false);scrubbing=true;sel=null;el.setPointerCapture(e.pointerId);
- const to=v=>{const t=timeAt(v,box);reveal(t,false);Scrub.at(cur.id,t)};to(e);el.onpointermove=to;
- el.onpointerup=el.onpointercancel=()=>{el.onpointermove=el.onpointerup=el.onpointercancel=null;scrubbing=false;Scrub.stop();$('main').focus({preventScroll:true});if(was)play(true)}};
+// On the time scale and on the two tracks below, dragging moves the line and is heard: scrubbing. A click on a track plays
+// its version from there, on the older one also what was cut.
+for(const id of ['bar','now','before'])$(id).onpointerdown=e=>{if(e.button||!cur)return;const el=$(id),box=id=='bar'?$('main'):el,was=playing,older=id=='before'?base:null;
+ const cut=older&&[...el.querySelectorAll('.cut')].find(c=>[c,c.firstElementChild].some(x=>{const r=x?.getBoundingClientRect();return r&&e.clientX>r.left-5&&e.clientX<r.right+5&&(x==c||e.clientY>r.top-3)}));let dragged=id=='bar';
+ play(false);scrubbing=true;sel=null;el.setPointerCapture(e.pointerId);
+ const to=v=>{if(!dragged&&Math.abs(v.clientX-e.clientX)<4)return;dragged=true;const t=timeAt(v,box),there=older&&common(cur,older)?position(older,source(cur,t)):t;reveal(t,false);if(there===null)Scrub.stop();else Scrub.at((older||cur).id,there)};
+ if(dragged)to(e);el.onpointermove=to;
+ el.onpointerup=el.onpointercancel=v=>{el.onpointermove=el.onpointerup=el.onpointercancel=null;scrubbing=false;Scrub.stop();$('main').focus({preventScroll:true});
+  if(id=='bar'){if(was)play(true);return}if(v.type=='pointercancel')return;if(dragged){if(was)listen(older);return}
+  if(cut)return hearCut(cut);reveal(timeAt(e,box),false);listen(older)}};
+function hearCut(c){play(false);reveal(+c.dataset.t,false);listen(base,+c.dataset.at)}
+$('before').addEventListener('click',e=>{const c=e.target.closest('.cut');if(c&&!e.detail)hearCut(c)});// with the keyboard
 $('unmark').onclick=()=>{sel=null;drawLine();$('text').focus({preventScroll:true})};
 new ResizeObserver(()=>{if(cur&&!$('app').hidden)drawWave()}).observe($('main'));
-$('against').onchange=e=>{base=versions.find(v=>v.n==e.target.value);drawWave()};
+$('against').onchange=e=>{if(heard){play(false);heard=spot=null}base=versions.find(v=>v.n==e.target.value);drawWave()};
 $('in').onclick=()=>zoomAt(2);$('out').onclick=()=>zoomAt(.5);$('whole').onclick=()=>show(null);
-$('card').onclick=e=>{const n=e.target.closest('[data-n]'),b=e.target.closest('[data-d]');if(n){play(false);return choose(+n.dataset.n)}if(!b)return;day=b.dataset.d;const to=versions.findLast(v=>v.date==day)?.n||notes.find(n=>n.date==day)?.v;if(to&&to!=cur.n&&versions.some(v=>v.n==to))showVersion(to,false);else drawCalendar();$('cal').querySelector(`[data-d="${day}"]`).focus({preventScroll:true})};
+$('card').onclick=e=>{const go=e.target.closest('[data-go]');if(go)return $('cal').scrollBy({left:go.dataset.go*$('cal').clientWidth,behavior:smooth()});const n=e.target.closest('[data-n]'),b=e.target.closest('[data-d]');if(n){play(false);return choose(+n.dataset.n)}if(!b)return;day=b.dataset.d;const to=versions.findLast(v=>v.date==day)?.n||notes.find(n=>n.date==day)?.v;if(to&&to!=cur.n&&versions.some(v=>v.n==to))showVersion(to,false);else drawCalendar();$('cal').querySelector(`[data-d="${day}"]`).focus({preventScroll:true})};
 for(const id of ['main','now','before']){let grip=1;
  $(id).addEventListener('wheel',e=>{if(!cur)return;if(e.ctrlKey){e.preventDefault();return zoomAt(Math.exp(-e.deltaY/100))}
   // The narrow page scrolls up and down itself, and so it does over the two tracks.
@@ -227,7 +257,7 @@ $('who').onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();$('text').focus()}}
 addEventListener('keydown',e=>{if(!cur||e.target.closest('textarea,select,input,.pop,dialog')||e.metaKey||e.ctrlKey||e.altKey||$('app').hidden)return;const f={'+':1.5,'=':1.5,'-':1/1.5}[e.key];if(f)zoomAt(f);else if(e.key=='0')show(null);else if(e.key==' '&&!e.target.closest('button,summary')){e.preventDefault();play(!playing)}else if(e.target==$('main')&&/^Arrow(Left|Right)$/.test(e.key)){e.preventDefault();const [a,b]=win(),by=(e.key=='ArrowLeft'?-1:1)*(b-a)/50;if(e.shiftKey){sel=[time,between(time,(sel?.[1]??time)+by,cur.length)];if(sel[1]<=time)sel=null;return drawLine()}sel=null;reveal(time+by)}else if(e.key=='Escape'&&sel){sel=null;drawLine()}});
 addEventListener('pointerdown',e=>{for(const d of document.querySelectorAll('.pop'))if(!d.contains(e.target))d.open=false;if(armed&&!e.target.closest('.remove')){armed=false;if(episode)drawVersions()}});
 document.querySelectorAll('.pop').forEach(d=>d.onkeydown=e=>{if(e.key=='Escape'){d.open=false;d.firstElementChild.focus()}});
-function asClient(on){client=on;play(false);sel=null;ui={id:-1};$('text').value='';$('app').classList.toggle('client',on);document.querySelectorAll('.pop').forEach(d=>d.open=false);if(on&&!visible().some(n=>n.id==chosen))chosen=-1;drawAll()}
+function asClient(on){client=on;play(false);heard=spot=null;sel=null;ui={id:-1};$('text').value='';$('app').classList.toggle('client',on);document.querySelectorAll('.pop').forEach(d=>d.open=false);if(on&&!visible().some(n=>n.id==chosen))chosen=-1;drawAll()}
 $('asclient').onclick=()=>asClient(true);$('backhome').onclick=()=>asClient(false);
 $('shade').onclick=()=>{const r=document.documentElement,now=r.dataset.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');r.dataset.theme=now=='dark'?'light':'dark';try{localStorage.setItem('theme',r.dataset.theme)}catch{}};
 attempt(async()=>{episodes=await api('episodes');let id;try{id=+localStorage.getItem('episode')}catch{}if(!episodes.length)return startEmpty();await openEpisode((episodes.find(e=>e.id==id)||episodes[0]).id)})();
